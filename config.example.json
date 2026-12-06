@@ -1,0 +1,20 @@
+{
+  "domains": ["example.com"],
+  "cidrs": ["203.0.113.0/24"],
+  "allowed_ports": [80, 443],
+  "rate": 300,
+  "delay_seconds": 0.2,
+  "slack_webhook": "",
+  "apis": [
+    {
+      "base_url": "https://api.example.com",
+      "spec": "https://api.example.com/openapi.json",
+      "bola": {
+        "token_a_env": "TOKEN_USER_A",
+        "token_b_env": "TOKEN_USER_B",
+        "paths": ["/v1/orders/{id}"],
+        "a_owned_ids": [1001, 1002]
+      }
+    }
+  ]
+}

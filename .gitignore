@@ -1,0 +1,22 @@
+# Sensitive: real scope, targets and findings must never be committed
+config.json
+config.*.json
+!config.example.json
+scan_output/
+targets_ips.txt
+targets_urls.txt
+findings-*.json
+report-*.md
+state.json
+
+# Secrets
+.env
+*.env
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
