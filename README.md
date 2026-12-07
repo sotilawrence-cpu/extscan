@@ -1,100 +1,184 @@
-# extscan: External Attack Surface Scanner
+# ExtScan 2.1
 
-Internal red team tool that finds what an external attacker could find: exposed hosts and ports, leaked files, exposed API specs, unauthenticated API endpoints, and broken object-level authorization.
+ExtScan is a Python-based **authorized external attack-surface inventory and review tool**. It inventories in-scope hostnames, checks approved IP ranges for selected TCP ports, probes web services, checks a small set of common exposure paths, optionally consumes Nuclei results, and reviews selected API endpoints. It writes Markdown and JSON reports and keeps a local comparison baseline.
 
-## Authorized use only
+> **Authorized use only.** Run scans only against assets you own or have explicit written permission to assess. Define a narrow scope, coordinate with the system owner/SOC, use test accounts, and treat reports as confidential. Do not use this tool against arbitrary public targets.
 
-**Run this tool only against assets listed in your approved scope.**
+## What's improved in 2.0
 
-- Obtain written authorization from Security leadership before running it.
-- Tell the SOC / infrastructure team the scan source IP and time window beforehand.
-- Use test accounts for API authorization tests, never real customer accounts.
-- Never commit `config.json`, scan output, tokens, or reports. The `.gitignore` blocks these; do not bypass it.
-- Findings are confidential. Share them only through the approved remediation channel.
+- TLS certificate and hostname verification are enabled by default.
+- HTTP redirects are not followed, avoiding accidental requests to a different host.
+- Remote API specifications must use HTTPS and belong to a configured in-scope domain.
+- Port scan results are checked against the configured CIDRs before reporting.
+- Configuration values are validated before any scan begins; the default rate is conservative and capped.
+- External tools have timeouts and their output is validated before use.
+- HTTP response reads are size-limited.
+- API unauthenticated-access and BOLA checks are reported as **review candidates**, not confirmed vulnerabilities. A 2xx response alone is not proof of unauthorized data access.
+- Reports explicitly remind reviewers to validate automated results.
+- `--validate-config` checks configuration without making network requests.
 
 ## Requirements
 
-- Python 3.8+ (no pip packages needed)
-- Optional, for deeper coverage: `subfinder`, `naabu`, `nuclei` (ProjectDiscovery)
+- Python 3.10 or newer
+- No third-party Python packages required
+- Optional external tools: [Subfinder](https://github.com/projectdiscovery/subfinder), [Naabu](https://github.com/projectdiscovery/naabu), and [Nuclei](https://github.com/projectdiscovery/nuclei)
 
-Run from a host **outside** the company network so results reflect what the internet sees.
+The Python fallback checks a small predefined TCP port list. Optional tools are not required for basic operation.
 
 ## Setup
 
+```bash
+python -m venv .venv
 ```
+
+Activate the environment:
+
+**Windows PowerShell**
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+**Linux/macOS**
+```bash
+source .venv/bin/activate
+```
+
+Copy the example configuration:
+
+**Windows PowerShell**
+```powershell
+Copy-Item config.example.json config.json
+```
+
+**Linux/macOS**
+```bash
 cp config.example.json config.json
 ```
 
-Edit `config.json`:
+Edit `config.json` and replace every example value with assets covered by your written authorization. Do not use the documentation IP range `203.0.113.0/24` as a real target; it is reserved for examples.
 
-| Key | Meaning |
+| Setting | Purpose |
 |---|---|
-| `domains` | Root domains in scope. Subdomains are discovered automatically. |
-| `cidrs` | IP ranges the company owns. Port scanning is limited to these. |
-| `allowed_ports` | Ports that are expected to be open (e.g. 80, 443). Others are flagged. |
-| `rate` / `delay_seconds` | Throttling. Lower these for fragile production systems. |
-| `slack_webhook` | Optional. Can also be set via the `SLACK_WEBHOOK` env var. |
-| `apis` | API base URL and OpenAPI/Swagger JSON spec, plus optional `bola` test. |
+| `domains` | Approved root domains; discovered subdomains are filtered to these roots. |
+| `cidrs` | Approved IP ranges for TCP port checks. Leave empty to skip port scanning. |
+| `allowed_ports` | Expected open TCP ports; other discovered ports are flagged for review. |
+| `rate` | Conservative concurrency/rate setting, integer 1–100. |
+| `delay_seconds` | Pause between sequential web/API checks, 0–30 seconds. |
+| `apis` | Optional API base URL and local or in-scope HTTPS JSON specification. |
+| `bola` | Optional two-test-account review. Use only synthetic test data and IDs owned by test User A. |
 
-For the BOLA test, set two test-user tokens as environment variables (names set in the config):
+For the optional API authorization review, provide short-lived test tokens through environment variables rather than putting secrets in JSON:
 
-```
-export TOKEN_USER_A="..."
-export TOKEN_USER_B="..."
-```
-
-## Usage
-
-First run (quick sanity check):
-
-```
-python3 extscan.py --config config.json --i-have-authorization --no-nuclei
+**Windows PowerShell**
+```powershell
+$env:TOKEN_USER_A = "<test-user-a-token>"
+$env:TOKEN_USER_B = "<test-user-b-token>"
 ```
 
-Full run:
-
+**Linux/macOS**
+```bash
+export TOKEN_USER_A="<test-user-a-token>"
+export TOKEN_USER_B="<test-user-b-token>"
 ```
-python3 extscan.py --config config.json --i-have-authorization
+
+## Run
+
+Validate configuration first. This command does not perform network scans:
+
+```bash
+python extscan.py --config config.json --validate-config
 ```
 
-Scheduled (daily 2am):
+After confirming written authorization for every configured asset:
 
+```bash
+python extscan.py --config config.json --i-have-authorization --no-nuclei
 ```
-0 2 * * * cd /opt/extscan && python3 extscan.py --config config.json --i-have-authorization
+
+Include Nuclei if it is installed and approved for the engagement:
+
+```bash
+python extscan.py --config config.json --i-have-authorization
+```
+
+Check the version:
+
+```bash
+python extscan.py --version
 ```
 
 ## Output
 
-Written to `scan_output/`:
+Reports are written to `scan_output/`:
 
-- `report-<time>.md` readable report, sorted by severity, with NEW items marked
-- `findings-<time>.json` machine-readable findings
-- `state.json` baseline used to diff the next run
+- `report-<timestamp>.md` — human-readable findings and changes since the previous run.
+- `findings-<timestamp>.json` — machine-readable findings.
+- `state.json` — local comparison baseline.
 
-The first run has no baseline, so everything counts as new. Later runs highlight only changes (new hosts, new open ports, new findings).
+Keep this directory private. Do not commit reports, real configuration, credentials, or customer data.
 
-## What it checks
+## Interpreting API review candidates
 
-1. Subdomain discovery (certificate transparency, plus `subfinder` if installed)
-2. Open ports on owned IPs outside `allowed_ports`
-3. Live web hosts, and exposed `.git`, `.env`, API specs, Spring Actuator, phpinfo, GraphQL
-4. Nuclei templates (medium to critical), if installed
-5. Unauthenticated access to API GET endpoints from your OpenAPI spec
-6. Broken object-level authorization (user B reading user A's objects)
+A successful unauthenticated GET may be intentional for a public endpoint. Likewise, two test accounts receiving HTTP 2xx for the same object does not, by itself, prove BOLA. Confirm the object belongs to User A, determine whether User B is permitted to read it, and inspect the returned data using approved test records. ExtScan deliberately labels these as review candidates rather than confirmed vulnerabilities.
 
-## Triage
+## Current limitations
 
-1. Start with critical and high severity.
-2. Confirm each finding manually. Automated tools produce false positives.
-3. Send confirmed findings to the owning team.
-4. Re-run after the fix to verify it is closed.
+- OpenAPI/Swagger documents must be JSON; YAML is not supported.
+- Only configured, parameter-free GET operations are checked automatically; parameterized paths require the optional test-account review.
+- DNS resolution currently collects IPv4 addresses only.
+- A port outside `allowed_ports` is an inventory observation, not automatically a vulnerability.
+- Automated signatures can produce false positives and false negatives; manual validation is required.
+- The tool does not exploit vulnerabilities, change target data, or attempt authentication bypass.
 
-## Limitations
+## Git hygiene
 
-- Only GET requests are sent. This is not an exploitation tool.
-- OpenAPI specs must be JSON (no YAML yet).
-- Endpoints with path parameters (e.g. `/users/{id}`) are covered only by the BOLA test.
+`config.json`, secrets, scan output, and local state are ignored by Git. Commit only `config.example.json` with placeholder values. Review `git status` before every push.
 
-## Contributing
+## License
 
-Open a pull request. Changes to `main` require review. Do not include real company data, tokens, or scan results in commits or PR descriptions.
+Choose and add a license before distributing this project. Do not imply that this tool is certified or suitable for unsupervised production scanning.
+
+
+## Local-only connectivity test (2.1)
+
+Start a local server bound to loopback, for example:
+
+```powershell
+python -m http.server 8000 --bind 127.0.0.1
+```
+
+In another terminal, run one bounded HTTP GET against that local service:
+
+```powershell
+python extscan.py --config config.json --local-test-url http://127.0.0.1:8000
+```
+
+This mode accepts only literal loopback IP addresses (`127.0.0.1` or `::1`), makes one request, does not follow redirects, and writes a Markdown and JSON connectivity report. It does not perform discovery, port scanning, path checks, API checks, or vulnerability testing. The configuration file is still loaded and validated.
+
+## Desktop GUI
+
+ExtScan includes a lightweight desktop interface built with Python's standard-library Tkinter (no extra pip packages required on most Python installations).
+
+```bash
+python gui.py
+```
+
+The GUI can validate the configuration, run the loopback-only connectivity check, open the reports folder, and start a full assessment after an explicit authorization confirmation. The full assessment still uses only the assets defined in `config.json`; review that scope before running it. On some Linux installations, Tkinter may need to be installed separately (for Debian/Kali: `sudo apt install python3-tk`).
+
+## ExtScan 2.3 Dashboard GUI
+
+Launch the desktop dashboard with:
+
+```bash
+python gui.py
+```
+
+The dashboard provides summary cards, a severity overview based on parseable JSON reports, recent report listing, report preview/open actions, configuration validation, localhost-only checks, and an explicitly confirmed authorized-assessment action. It uses Python's standard-library Tkinter module.
+
+On Debian/Kali systems where Tkinter is not installed:
+
+```bash
+sudo apt install python3-tk
+```
+
+The dashboard reads report files from the selected output directory. Severity totals are derived from JSON report entries containing a `findings` list; Markdown-only reports are listed but are not counted in the severity chart.

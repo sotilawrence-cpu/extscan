@@ -2,9 +2,8 @@
   "domains": ["example.com"],
   "cidrs": ["203.0.113.0/24"],
   "allowed_ports": [80, 443],
-  "rate": 300,
-  "delay_seconds": 0.2,
-  "slack_webhook": "",
+  "rate": 10,
+  "delay_seconds": 0.5,
   "apis": [
     {
       "base_url": "https://api.example.com",

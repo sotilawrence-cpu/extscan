@@ -1,4 +1,4 @@
-# Sensitive: real scope, targets and findings must never be committed
+# Real scope, secrets, scan output, and temporary targets must not be committed
 config.json
 config.*.json
 !config.example.json
@@ -9,7 +9,7 @@ findings-*.json
 report-*.md
 state.json
 
-# Secrets
+# Secrets and certificates
 .env
 *.env
 *.pem
@@ -17,6 +17,12 @@ state.json
 
 # Python
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
 venv/
+.pytest_cache/
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
